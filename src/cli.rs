@@ -60,13 +60,19 @@ Runs:
   or its directory outside Git, and a hash of its full path. Networks, containers,
   and built images use it. Only one run per config at a time: a second run fails
   while /tmp/compose-<run>.lock is held. The next start removes leftovers of a
-  killed run.
+  killed run. `compose ls --runtime <docker|podman>` lists labeled resources
+  without loading a config. The runtime defaults to docker. Lock status is local.
+  Filter resources with `docker ps --all --filter label=compose.run` or
+  `docker network ls --filter label=compose.run` (also supported by podman).
 
 Docker flags:
 
   Use long CLI flag names without leading dashes. A scalar becomes --flag=value;
   Lists repeat the flag. Build args use --build-arg; args and label maps
   produce --flag=KEY=value.
+  Compose automatically labels containers and networks with compose.run and
+  compose.config. Inline overrides are rejected. These labels take precedence
+  over docker.run.label-file entries.
   Compose reserves flags that it manages for build output and container lifecycle.
   Undefined variables stay literal: ${UNKNOWN} remains ${UNKNOWN}."
 )]
@@ -89,6 +95,8 @@ pub struct ConfigArg {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
+    #[command(about = "List locally labeled runs")]
+    Ls(LsArgs),
     #[cfg(target_os = "linux")]
     #[command(name = crate::parent_death::SUBCOMMAND, hide = true)]
     ParentDeath(ParentDeathArgs),
@@ -96,6 +104,12 @@ pub enum Command {
     Process(ProcessCommand),
     #[command(about = "Show version and build metadata")]
     Version,
+}
+
+#[derive(Debug, Args)]
+pub struct LsArgs {
+    #[arg(long, default_value = "docker", value_parser = ["docker", "podman"])]
+    pub runtime: String,
 }
 
 #[cfg(target_os = "linux")]

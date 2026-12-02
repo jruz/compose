@@ -48,6 +48,8 @@ pub enum Error {
 
 pub struct Channels<'cfg> {
     pub binary: &'cfg str,
+    pub config_path: &'cfg std::path::Path,
+    pub container_env: &'cfg BTreeMap<String, env::Runtime>,
     pub display: mpsc::UnboundedSender<message::DisplayMsg>,
     pub events: mpsc::UnboundedSender<message::ActorExited>,
 }
@@ -141,8 +143,21 @@ pub async fn start_all(
             },
         )?;
 
-        let runtime = env::resolve_runtime(global_env, proc_def).await?;
-        let actor = spawn_process_actor(name, proc_def, &runtime, network, channels)?;
+        let host_runtime;
+        let runtime = if let Some(runtime) = channels.container_env.get(name) {
+            runtime
+        } else {
+            host_runtime = env::resolve_runtime(global_env, proc_def).await?;
+            &host_runtime
+        };
+        let actor = spawn_process_actor(
+            name,
+            proc_def,
+            runtime,
+            network,
+            channels.config_path,
+            channels,
+        )?;
         actors.push(actor);
 
         if is_oneshot {
@@ -386,6 +401,7 @@ fn spawn_process_actor(
     proc_def: &config::ProcessDef,
     runtime: &env::Runtime,
     network: Option<&str>,
+    config_path: &std::path::Path,
     channels: &Channels<'_>,
 ) -> Result<message::ActorHandle, Error> {
     let env = &runtime.vars;
@@ -401,6 +417,7 @@ fn spawn_process_actor(
         let run_config = docker_actor::RunConfig {
             binary: channels.binary,
             command: expanded_command.as_ref(),
+            config_path,
             env,
             image: &image,
             flags: &flags,

@@ -3,7 +3,8 @@ use std::os::unix::process::CommandExt as _;
 
 use tokio::process;
 
-const RUN_LABEL: &str = "compose.run";
+pub const RUN_LABEL: &str = "compose.run";
+pub const CONFIG_LABEL: &str = "compose.config";
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -89,6 +90,7 @@ pub enum Error {
 
 pub struct RunConfig<'cfg> {
     pub command: Option<&'cfg crate::config::Command>,
+    pub config_path: &'cfg std::path::Path,
     pub container_name: &'cfg str,
     pub env: &'cfg BTreeMap<String, String>,
     pub flags: &'cfg [String],
@@ -125,6 +127,7 @@ pub fn build_command(binary: &str, tag: &str, context: &str, flags: &[String]) -
 
 pub fn run_command(binary: &str, run: &RunConfig<'_>) -> std::process::Command {
     let label = run_label(run.network);
+    let config = config_label(run.config_path);
     let mut cmd = crate::parent_death::command(binary);
     cmd.arg("run")
         .arg("--rm")
@@ -136,6 +139,8 @@ pub fn run_command(binary: &str, run: &RunConfig<'_>) -> std::process::Command {
         .arg(run.network_alias)
         .arg("--label")
         .arg(label)
+        .arg("--label")
+        .arg(config)
         .arg("--log-driver")
         .arg("none");
 
@@ -288,13 +293,26 @@ pub async fn labeled_containers(binary: &str, run_name: &str) -> Result<Vec<Stri
     Ok(names)
 }
 
-pub async fn network_create(binary: &str, name: &str) -> Result<(), Error> {
+fn config_label(path: &std::path::Path) -> std::ffi::OsString {
+    let mut label = std::ffi::OsString::from(format!("{CONFIG_LABEL}="));
+    label.push(path);
+    label
+}
+
+pub async fn network_create(
+    binary: &str,
+    name: &str,
+    config_path: &std::path::Path,
+) -> Result<(), Error> {
     let label = run_label(name);
+    let config = config_label(config_path);
     let output = process::Command::new(binary)
         .arg("network")
         .arg("create")
         .arg("--label")
         .arg(label)
+        .arg("--label")
+        .arg(config)
         .arg(name)
         .output()
         .await
@@ -383,6 +401,7 @@ mod tests {
                 let run = docker::RunConfig {
                     command: None,
                     container_name: "test-service",
+                    config_path: std::path::Path::new("/tmp/config.yaml"),
                     env: &env,
                     image: "alpine:3.21",
                     flags: &flags,

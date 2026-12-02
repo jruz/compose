@@ -13,6 +13,9 @@ pub enum Error {
     #[error("docker.{section}.{flag}: flag is managed by Compose")]
     Reserved { section: &'static str, flag: String },
 
+    #[error("docker.run.label: label {label} is managed by Compose")]
+    ReservedLabel { label: String },
+
     #[error(
         "docker.build: unknown field `build-arg`, expected `context`, `dockerfile`, `args`, or an extra build flag"
     )]
@@ -74,6 +77,46 @@ pub fn validate(docker: &config::DockerConfig) -> Result<(), Error> {
             "stop-timeout",
         ],
     )
+}
+
+pub fn label_key_needs_env(flags: &Flags) -> bool {
+    fn dynamic(value: &Scalar) -> bool {
+        match value {
+            Scalar::Text(text) => {
+                let key = match text.split_once('=') {
+                    Some((key, _)) => key,
+                    None => text,
+                };
+                key.contains("${")
+            }
+            Scalar::Bool(_) | Scalar::Number(_) => false,
+        }
+    }
+    match flags.get("label") {
+        Some(Value::Scalar(value)) => dynamic(value),
+        Some(Value::List(values)) => values.iter().any(dynamic),
+        Some(Value::Map(_)) | None => false,
+    }
+}
+
+pub fn validate_run_labels(flags: &Flags, env: &BTreeMap<String, String>) -> Result<(), Error> {
+    if let Some(value) = flags.get("label") {
+        for arg in flag_args("label", value, env) {
+            let Some(label) = arg.strip_prefix("--label=") else {
+                continue;
+            };
+            let key = match label.split_once('=') {
+                Some((key, _)) => key,
+                None => label,
+            };
+            if key == crate::docker::RUN_LABEL || key == crate::docker::CONFIG_LABEL {
+                return Err(Error::ReservedLabel {
+                    label: key.to_string(),
+                });
+            }
+        }
+    }
+    Ok(())
 }
 
 fn validate_flags(section: &'static str, flags: &Flags, reserved: &[&str]) -> Result<(), Error> {

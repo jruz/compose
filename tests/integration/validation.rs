@@ -217,6 +217,59 @@ fn last_process_oneshot() {
 }
 
 #[test]
+fn reserved_run_labels_fail_before_runtime_calls() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = std::env::temp_dir().join(format!("compose-label-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create test directory");
+    let runtime = dir.join("docker");
+    std::fs::write(&runtime, "#!/bin/sh\necho called > \"$MARKER\"\nexit 1\n")
+        .expect("write runtime");
+    let permissions = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(&runtime, permissions).expect("make runtime executable");
+    let marker = dir.join("called");
+    for (index, label) in [
+        "label: compose.run=other",
+        "label: [user=value, compose.config=other]",
+        "label: {compose.run: other}",
+        "label: ${LABEL}",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let config = dir.join(format!("{index}.yaml"));
+        let yaml = format!(
+            "services:\n  app:\n    environment:\n      LABEL: compose.config=other\n    docker:\n      image: example\n      run:\n        {label}\n"
+        );
+        std::fs::write(&config, yaml).expect("write config");
+        let binary = binary_path();
+        let output = std::process::Command::new(binary)
+            .args(["up", "--config"])
+            .arg(config)
+            .env("PATH", &dir)
+            .env("MARKER", &marker)
+            .output()
+            .expect("run compose");
+        assert_exit_code(&output, 1);
+        assert_stdout_contains(&output, "managed by Compose");
+        assert!(!marker.exists(), "runtime was called for {label}");
+    }
+    let config = dir.join("allowed.yaml");
+    std::fs::write(&config, "services:\n  app:\n    docker:\n      image: example\n      run:\n        label: {user: value}\n").expect("write config");
+    let binary = binary_path();
+    let output = std::process::Command::new(binary)
+        .args(["up", "--config"])
+        .arg(config)
+        .env("PATH", &dir)
+        .env("MARKER", &marker)
+        .output()
+        .expect("run compose");
+    assert_exit_code(&output, 1);
+    assert!(marker.exists(), "normal labels should reach the runtime");
+    std::fs::remove_dir_all(dir).expect("remove test directory");
+}
+
+#[test]
 fn legacy_shell_key_rejected() {
     let output = run_fixture("validation_legacy_shell.yaml", "run");
     assert_exit_code(&output, 1);

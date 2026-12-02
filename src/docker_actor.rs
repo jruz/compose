@@ -21,6 +21,7 @@ pub enum Error {
 pub struct RunConfig<'cfg> {
     pub binary: &'cfg str,
     pub command: Option<&'cfg crate::config::Command>,
+    pub config_path: &'cfg std::path::Path,
     pub env: &'cfg BTreeMap<String, String>,
     pub flags: &'cfg [String],
     pub image: &'cfg str,
@@ -37,6 +38,7 @@ pub fn spawn_actor(
     let container = docker::container_name(run.network, run.name);
     let docker_run = docker::RunConfig {
         command: run.command,
+        config_path: run.config_path,
         container_name: &container,
         env: run.env,
         image: run.image,

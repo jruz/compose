@@ -24,6 +24,7 @@ pub async fn setup(
     config: &config::Config,
     start_order: &[String],
     network: &str,
+    config_path: &std::path::Path,
     global_env: &BTreeMap<String, String>,
     display_tx: &mpsc::UnboundedSender<message::DisplayMsg>,
 ) -> Result<(), Error> {
@@ -33,7 +34,7 @@ pub async fn setup(
         network: network.to_string(),
     });
     send_display(display_tx, msg)?;
-    docker::network_create(binary, network).await?;
+    docker::network_create(binary, network, config_path).await?;
     build_actor::build(binary, config, start_order, network, global_env, display_tx).await?;
     Ok(())
 }

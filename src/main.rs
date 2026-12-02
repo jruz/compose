@@ -12,6 +12,7 @@ mod exec_shutdown;
 mod formatter;
 mod health;
 mod lifecycle;
+mod list_runs;
 mod message;
 mod parent_death;
 mod process;
@@ -45,6 +46,16 @@ async fn main() -> ExitCode {
             let err = parent_death::exec(args.parent, &args.command);
             eprintln!("{err}");
             return ExitCode::from(1);
+        }
+        cli::Command::Ls(args) => {
+            match list_runs::run(&args.runtime).await {
+                Ok(output) => print!("{output}"),
+                Err(error) => {
+                    eprintln!("{error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+            return ExitCode::SUCCESS;
         }
         cli::Command::Version => {
             let output = commands::version::run();
@@ -83,8 +94,7 @@ async fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let supervisor_future =
-        supervisor::run(config, command, global_env_file, identity.name, log_tx);
+    let supervisor_future = supervisor::run(config, command, global_env_file, identity, log_tx);
     let supervisor = tokio::spawn(supervisor_future);
 
     let forwarded = forward_logs(&mut log_rx).await;

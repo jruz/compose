@@ -17,6 +17,108 @@ fn version_output(argument: &str) -> std::process::Output {
 }
 
 #[test]
+fn dynamic_label_uses_one_sops_snapshot() {
+    let script = fixture_path("phase3-snapshot.sh");
+    let binary = binary_path();
+    let output = std::process::Command::new("sh")
+        .arg(script)
+        .arg(binary)
+        .output()
+        .expect("run snapshot fixture");
+    assert_exit_code(&output, 0);
+}
+
+#[test]
+fn container_env_file_can_be_created_by_dependency() {
+    let script = fixture_path("phase3-env.sh");
+    let binary = binary_path();
+    let output = std::process::Command::new("sh")
+        .arg(script)
+        .arg(binary)
+        .output()
+        .expect("run environment fixture");
+    assert_exit_code(&output, 0);
+}
+
+#[test]
+fn ls_lists_live_and_stopped_podman_runs() {
+    if std::env::var_os("COMPOSE_TEST_PODMAN").is_none() {
+        return;
+    }
+    let script = fixture_path("phase3-list.sh");
+    let binary = binary_path();
+    let output = std::process::Command::new("sh")
+        .arg(script)
+        .arg("podman")
+        .arg(binary)
+        .output()
+        .expect("run listing fixture");
+    assert_exit_code(&output, 0);
+}
+
+#[test]
+fn ls_lists_live_and_stopped_docker_runs() {
+    let script = fixture_path("phase3-list.sh");
+    let binary = binary_path();
+    let output = std::process::Command::new("sh")
+        .arg(script)
+        .arg("docker")
+        .arg(binary)
+        .output()
+        .expect("run listing fixture");
+    assert_exit_code(&output, 0);
+}
+
+#[test]
+fn ls_groups_stopped_containers_and_networks_without_creating_locks() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = std::env::temp_dir().join(format!("compose-ls-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create test directory");
+    let runtime = dir.join("docker");
+    let script = r#"#!/bin/sh
+case "$1 $2" in
+  "ps --all") printf '%s\n' '["stopped","ls-test-no-lock-98765432","/removed/config.yaml"]' '["malicious","bad\nrun: forged\u001b","/removed\n  lock: locked"]' ;;
+  "network ls") printf '%s\n' '["network","ls-legacy-no-lock-98765432",""]' '["malicious-network","bad\nrun: forged\u001b","/removed\n  lock: locked"]' ;;
+  *) exit 1 ;;
+esac
+"#;
+    std::fs::write(&runtime, script).expect("write runtime");
+    let permissions = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(&runtime, permissions).expect("make runtime executable");
+    let lock = std::path::Path::new("/tmp/compose-ls-test-no-lock-98765432.lock");
+    assert!(!lock.exists());
+    let binary = binary_path();
+    let output = std::process::Command::new(binary)
+        .arg("ls")
+        .env("PATH", &dir)
+        .current_dir(&dir)
+        .output()
+        .expect("run compose");
+    assert_exit_code(&output, 0);
+    assert_stdout_contains(&output, "run: ls-test-no-lock-98765432");
+    assert_stdout_contains(&output, "config: /removed/config.yaml");
+    assert_stdout_contains(&output, "container: stopped");
+    assert_stdout_contains(&output, "run: ls-legacy-no-lock-98765432");
+    assert_stdout_contains(&output, "config: unknown");
+    assert_stdout_contains(&output, "network: network");
+    assert_stdout_contains(&output, r"run: bad\nrun: forged\u{1b}");
+    assert_stdout_contains(&output, r"config: /removed\n  lock: locked");
+    let stdout = stdout_of(&output);
+    assert_eq!(
+        stdout
+            .lines()
+            .filter(|line| line.starts_with("run: "))
+            .count(),
+        3
+    );
+    assert!(!stdout.contains('\u{1b}'));
+    assert!(stdout.contains("container: malicious\n  network: malicious-network"));
+    assert!(!lock.exists());
+    std::fs::remove_dir_all(dir).expect("remove test directory");
+}
+
+#[test]
 fn version_subcommand_matches_flag_without_config() {
     let flag = version_output("--version");
     let subcommand = version_output("version");

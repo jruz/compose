@@ -95,6 +95,21 @@ services:
     depends_on: [redis]
 ```
 
+### `ls` — list labeled runs
+
+```
+compose ls
+compose ls --runtime podman
+```
+
+Lists running and stopped containers and networks grouped by the full `compose.run` label. The config path comes from `compose.config`; legacy resources show `unknown`. Lock status describes only the local `/tmp` lock and can be unknown.
+
+Listing does not load a config or change resources.
+
+Inspect labeled resources with `docker ps --all --filter label=compose.run` and `docker network ls --filter label=compose.run`. Replace `docker` with `podman` for Podman resources.
+
+Compose automatically adds `compose.run` and `compose.config` labels to containers and networks. Inline overrides of these labels are rejected. Compose labels take precedence over entries in `docker.run.label-file`.
+
 ### Commands
 
 A host `command` string requires Bash on `PATH` and runs with `bash -c`. A container `command` string is split on whitespace and passed as a CMD override without a shell.
