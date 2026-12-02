@@ -139,6 +139,21 @@ fn docker_env() {
 }
 
 #[test]
+fn docker_env_values_stay_out_of_command_lines() {
+    let fixture = "docker_env_hidden";
+    let process_name = "holder";
+    let output =
+        scan_command_lines_after_healthy(fixture, process_name, ["synthetic-", "hidden-secret"]);
+    assert_docker_shutdown_cleans_up_resources(&output, fixture, process_name, 130);
+    assert!(
+        output.stdout.contains("secret-hidden"),
+        "environment value visible in a process command line\nstdout: {}\nstderr: {}",
+        output.stdout,
+        output.stderr
+    );
+}
+
+#[test]
 fn docker_env_no_host_leak() {
     let output = run_docker_fixture("docker_env_no_host_leak", "run");
     assert_exit_code(&output, 0);

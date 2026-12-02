@@ -126,7 +126,7 @@ pub fn run_command(binary: &str, run: &RunConfig<'_>) -> std::process::Command {
         .arg("none");
 
     for (key, value) in run.env {
-        cmd.arg("--env").arg(format!("{key}={value}"));
+        cmd.arg("--env").arg(key).env(key, value);
     }
 
     cmd.args(run.flags).arg("--").arg(run.image);

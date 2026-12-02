@@ -237,6 +237,41 @@ exit 0
     run_interrupt_script(&script, current_dir)
 }
 
+pub fn scan_command_lines_after_healthy(
+    fixture_dir: &str,
+    process_name: &str,
+    needle_parts: [&str; 2],
+) -> InterruptedOutput {
+    let readiness = format!(
+        "rg --no-config --fixed-strings --line-regexp --quiet \"[{process_name}] healthy\" \"$COMPOSE_CAPTURE\""
+    );
+    let [head, tail] = needle_parts;
+    let after_ready = format!(
+        r#"printf '%s%s\n' '{head}' '{tail}' > "$COMPOSE_TEST_DIR/needle"
+for CMDLINE in /proc/[0-9]*/cmdline; do
+    tr '\0' ' ' < "$CMDLINE" 2>/dev/null
+    echo
+done > "$COMPOSE_TEST_DIR/cmdlines"
+if rg --no-config --fixed-strings --quiet --file "$COMPOSE_TEST_DIR/needle" "$COMPOSE_TEST_DIR/cmdlines"; then
+    echo secret-in-cmdline
+else
+    echo secret-hidden
+fi"#
+    );
+    let dir = fixture_path(fixture_dir);
+    let config = dir.join("compose.yaml");
+    let bin = binary_path();
+    let command = format!(
+        "exec {bin} up --config {config}",
+        bin = bin.display(),
+        config = config.display(),
+    );
+    let script = build_interrupt_script(&command, &readiness, &after_ready, 60);
+    let dir_path = dir.as_path();
+    let current_dir = Some(dir_path);
+    run_interrupt_script(&script, current_dir)
+}
+
 pub fn interrupt_fixture_after_process_starts(
     fixture: &str,
     subcommand: &str,

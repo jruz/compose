@@ -1,0 +1,13 @@
+services:
+  holder:
+    docker:
+      image: alpine:3.21
+      run:
+        init: true
+    command: [sh, -c, 'test -n "$HIDDEN_SECRET" && exec sleep 300']
+    environment:
+      HIDDEN_SECRET: synthetic-hidden-secret
+    healthcheck:
+      test: [sh, -c, "true"]
+      interval_secs: 1
+      timeout_secs: 10
