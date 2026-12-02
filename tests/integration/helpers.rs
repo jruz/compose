@@ -166,6 +166,38 @@ fn interrupt_docker_fixture(
     run_interrupt_script(&script, current_dir)
 }
 
+pub fn interrupt_docker_fixture_after_stdout_closes(
+    fixture_dir: &str,
+    process_name: &str,
+) -> InterruptedOutput {
+    let dir = fixture_path(fixture_dir);
+    let config = dir.join("compose.yaml");
+    let bin = binary_path();
+    let support = include_str!("../support/interrupt.sh");
+    let script = format!(
+        r#"{support}
+COMPOSE_STDOUT="$COMPOSE_TEST_DIR/stdout"
+mkfifo "$COMPOSE_STDOUT" || exit $?
+rg --no-config --fixed-strings --line-regexp --max-count 1 "[{process_name}] healthy" <"$COMPOSE_STDOUT" >/dev/null &
+READER_PID=$!
+"{bin}" up --config "{config}" >"$COMPOSE_STDOUT" 2>"$COMPOSE_CAPTURE" &
+COMPOSE_PID=$!
+echo compose-pid=$COMPOSE_PID
+trap cleanup_interrupt EXIT
+trap 'exit 124' TERM
+wait "$READER_PID" || exit $?
+kill -INT "$COMPOSE_PID"
+wait "$COMPOSE_PID"
+exit $?
+"#,
+        bin = bin.display(),
+        config = config.display(),
+    );
+    let dir_path = dir.as_path();
+    let current_dir = Some(dir_path);
+    run_interrupt_script(&script, current_dir)
+}
+
 pub fn interrupt_fixture_after_process_starts(
     fixture: &str,
     subcommand: &str,

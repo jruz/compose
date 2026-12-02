@@ -224,6 +224,20 @@ fn interrupt_after_docker_becomes_healthy_cleans_up_resources() {
 }
 
 #[test]
+fn interrupt_after_stdout_closes_cleans_up_resources() {
+    let fixture = "docker_sigterm";
+    let process_name = "sig-server";
+    let output = interrupt_docker_fixture_after_stdout_closes(fixture, process_name);
+    assert_docker_shutdown_cleans_up_resources(&output, fixture, process_name, 1);
+    assert!(
+        output.stdout.contains("failed to write output"),
+        "expected output failure report\nstdout: {}\nstderr: {}",
+        output.stdout,
+        output.stderr
+    );
+}
+
+#[test]
 fn docker_shutdown_waits_beyond_twelve_seconds_before_cleanup() {
     let fixture = "docker_long_shutdown";
     let output = interrupt_docker_fixture_after_healthy(fixture, "up", "service");
