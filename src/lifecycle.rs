@@ -19,6 +19,7 @@ pub enum ShutdownStrategy {
 }
 
 pub struct Signals {
+    sighup: signal::unix::Signal,
     sigint: signal::unix::Signal,
     sigterm: signal::unix::Signal,
 }
@@ -26,21 +27,26 @@ pub struct Signals {
 pub fn register_signals() -> Result<Signals, Error> {
     let interrupt = signal::unix::SignalKind::interrupt();
     let terminate = signal::unix::SignalKind::terminate();
-    let sigint = match signal::unix::signal(interrupt) {
-        Ok(signal) => signal,
-        Err(source) => return Err(Error::SignalHandler { source }),
-    };
-    let sigterm = match signal::unix::signal(terminate) {
-        Ok(signal) => signal,
-        Err(source) => return Err(Error::SignalHandler { source }),
-    };
-    Ok(Signals { sigint, sigterm })
+    let hangup = signal::unix::SignalKind::hangup();
+    let sigint = register_signal(interrupt)?;
+    let sigterm = register_signal(terminate)?;
+    let sighup = register_signal(hangup)?;
+    Ok(Signals {
+        sighup,
+        sigint,
+        sigterm,
+    })
+}
+
+fn register_signal(kind: signal::unix::SignalKind) -> Result<signal::unix::Signal, Error> {
+    signal::unix::signal(kind).map_err(|source| Error::SignalHandler { source })
 }
 
 pub async fn wait_for_signal(signals: &mut Signals) {
     tokio::select! {
         _result = signals.sigint.recv() => {}
         _result = signals.sigterm.recv() => {}
+        _result = signals.sighup.recv() => {}
     }
 }
 

@@ -238,6 +238,11 @@ fn signal_shutdown_sigterm_waits_for_direct_process() {
 }
 
 #[test]
+fn signal_shutdown_sighup_waits_for_direct_process() {
+    assert_signal_shutdown("exec_signal_shutdown.yaml", "HUP");
+}
+
+#[test]
 fn signal_shutdown_sigint_waits_for_descendant() {
     assert_signal_shutdown("exec_descendant_shutdown.yaml", "INT");
 }
