@@ -253,6 +253,46 @@ exit 0
     run_interrupt_script(&script, current_dir)
 }
 
+pub fn restart_docker_fixture_after_sigkill(
+    fixture_dir: &str,
+    process_name: &str,
+) -> InterruptedOutput {
+    let dir = fixture_path(fixture_dir);
+    let config = dir.join("compose.yaml");
+    let bin = binary_path();
+    let support = include_str!("../support/interrupt.sh");
+    let script = format!(
+        r#"{support}
+COMPOSE_STARTUP_TIMEOUT=60
+HEALTHY='rg --no-config --fixed-strings --line-regexp --quiet "[{process_name}] healthy" "$COMPOSE_CAPTURE"'
+"{bin}" up --config "{config}" >"$COMPOSE_CAPTURE" 2>&1 &
+COMPOSE_PID=$!
+echo compose-pid=$COMPOSE_PID
+trap cleanup_interrupt EXIT
+trap 'exit 124' TERM
+wait_for_startup "$HEALTHY" || exit $?
+kill -KILL "$COMPOSE_PID"
+wait "$COMPOSE_PID"
+NETWORK=$(rg --no-config --only-matching --replace '$1' 'creating network ([^ ]+)' "$COMPOSE_CAPTURE") || exit $?
+echo run-name=$NETWORK
+docker run --detach --label "compose.run=$NETWORK" --name "$NETWORK-removed-service" alpine:3.21 sleep 300 >/dev/null || exit $?
+cat "$COMPOSE_CAPTURE"
+: > "$COMPOSE_CAPTURE"
+"{bin}" up --config "{config}" >"$COMPOSE_CAPTURE" 2>&1 &
+COMPOSE_PID=$!
+wait_for_startup "$HEALTHY" || exit $?
+kill -INT "$COMPOSE_PID"
+wait "$COMPOSE_PID"
+exit $?
+"#,
+        bin = bin.display(),
+        config = config.display(),
+    );
+    let dir_path = dir.as_path();
+    let current_dir = Some(dir_path);
+    run_interrupt_script(&script, current_dir)
+}
+
 pub fn run_names_across_worktrees() -> Output {
     let bin = binary_path();
     let script = format!(

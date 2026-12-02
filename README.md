@@ -121,6 +121,7 @@ Instead of running shell commands, processes can run as containers via docker or
 - Services are reachable by their process name (e.g. process `db` is reachable as `db`)
 - Health checks run inside the container.
 - Containers and the network are removed on exit.
+- Leftovers from a killed run are removed and reported on the next start of the same config.
 - Only one run per config at a time: a second run fails while `/tmp/compose-<run>.lock` is held.
 - Set `docker.run.init: true` to add `--init` for file watchers that need signal forwarding and child reaping.
 

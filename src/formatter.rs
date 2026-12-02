@@ -85,6 +85,9 @@ fn render(styles: &[(String, Style)], msg: &message::DisplayMsg) -> Result<Strin
             message::DockerMsg::CreatingNetwork { network, .. } => {
                 format!("{tag} creating network {network}")
             }
+            message::DockerMsg::RemovedLeftover { resource, .. } => {
+                format!("{tag} removed leftover {resource}")
+            }
             message::DockerMsg::RemovingContainers { .. } => {
                 format!("{tag} removing containers")
             }

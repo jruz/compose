@@ -304,6 +304,43 @@ fn checkout_run_name<'out>(stdout: &'out str, checkout: &str) -> &'out str {
 }
 
 #[test]
+fn docker_restart_after_sigkill_removes_leftovers() {
+    let output = restart_docker_fixture_after_sigkill("docker_parent_death", "sleeper");
+    let network = run_name(&output.stdout);
+    let removed_service = format!("{network}-removed-service");
+    let container_names =
+        docker_resource_names(&["container", "ls", "--all", "--format", "{{.Names}}"]);
+    let survived = container_names.lines().any(|name| name == removed_service);
+    if survived {
+        docker_resource_cleanup(&["rm", "--force", &removed_service]);
+    }
+
+    let interrupted: i32 = 130;
+    assert_eq!(
+        output.status.code(),
+        Some(interrupted),
+        "stdout: {}\nstderr: {}",
+        output.stdout,
+        output.stderr
+    );
+    let leftover_container = format!("removed leftover container {removed_service}");
+    let leftover_network = format!("removed leftover network {network}");
+    assert!(
+        output.stdout.contains(&leftover_container),
+        "leftover container not reported\nstdout: {}\nstderr: {}",
+        output.stdout,
+        output.stderr
+    );
+    assert!(
+        output.stdout.contains(&leftover_network),
+        "leftover network not reported\nstdout: {}\nstderr: {}",
+        output.stdout,
+        output.stderr
+    );
+    assert!(!survived, "leftover container survived restart");
+}
+
+#[test]
 fn docker_shutdown_waits_beyond_twelve_seconds_before_cleanup() {
     let fixture = "docker_long_shutdown";
     let output = interrupt_docker_fixture_after_healthy(fixture, "up", "service");

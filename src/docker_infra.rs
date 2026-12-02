@@ -27,16 +27,46 @@ pub async fn setup(
     global_env: &BTreeMap<String, String>,
     display_tx: &mpsc::UnboundedSender<message::DisplayMsg>,
 ) -> Result<(), Error> {
+    remove_leftovers(binary, network, display_tx).await?;
     let msg = message::DisplayMsg::Docker(message::DockerMsg::CreatingNetwork {
         name: binary.to_string(),
         network: network.to_string(),
     });
     send_display(display_tx, msg)?;
-    remove_containers(binary, config, start_order, network, display_tx).await;
-    docker::network_rm(binary, network).await?;
     docker::network_create(binary, network).await?;
     build_actor::build(binary, config, start_order, network, global_env, display_tx).await?;
     Ok(())
+}
+
+async fn remove_leftovers(
+    binary: &str,
+    network: &str,
+    display_tx: &mpsc::UnboundedSender<message::DisplayMsg>,
+) -> Result<(), Error> {
+    let containers = docker::labeled_containers(binary, network).await?;
+    for container in containers {
+        docker::rm(binary, &container).await?;
+        let resource = format!("container {container}");
+        report_leftover(binary, resource, display_tx)?;
+    }
+    let network_removed = docker::network_rm(binary, network).await?;
+    if network_removed {
+        let resource = format!("network {network}");
+        report_leftover(binary, resource, display_tx)?;
+    }
+    Ok(())
+}
+
+fn report_leftover(
+    binary: &str,
+    resource: String,
+    display_tx: &mpsc::UnboundedSender<message::DisplayMsg>,
+) -> Result<(), Error> {
+    let msg = message::DisplayMsg::Docker(message::DockerMsg::RemovedLeftover {
+        name: binary.to_string(),
+        resource,
+    });
+    send_display(display_tx, msg)
 }
 
 pub async fn cleanup(
@@ -52,7 +82,7 @@ pub async fn cleanup(
         name: binary.to_string(),
     });
     if let Err(_send_err) = send_display(display_tx, removing_msg) {}
-    if let Err(rm_err) = docker::network_rm(binary, network).await {
+    if let Err(rm_err) = docker::network_rm(binary, network).await.map(drop) {
         let error_msg = message::DisplayMsg::Docker(message::DockerMsg::CleanupError {
             name: binary.to_string(),
             reason: rm_err.to_string(),

@@ -3,6 +3,8 @@ use std::os::unix::process::CommandExt as _;
 
 use tokio::process;
 
+const RUN_LABEL: &str = "compose.run";
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("docker build failed for {context}: {source}")]
@@ -28,6 +30,15 @@ pub enum Error {
 
     #[error(transparent)]
     InspectOutput(#[from] std::str::ParseBoolError),
+
+    #[error("docker ps failed: {source}")]
+    List { source: std::io::Error },
+
+    #[error("docker ps failed with exit code {code}: {stderr}")]
+    ListFailed { code: i32, stderr: String },
+
+    #[error("docker ps failed (killed by signal)")]
+    ListKilled,
 
     #[error("docker network create failed: {source}")]
     NetworkCreate { source: std::io::Error },
@@ -113,6 +124,7 @@ pub fn build_command(binary: &str, tag: &str, context: &str, flags: &[String]) -
 }
 
 pub fn run_command(binary: &str, run: &RunConfig<'_>) -> std::process::Command {
+    let label = run_label(run.network);
     let mut cmd = crate::parent_death::command(binary);
     cmd.arg("run")
         .arg("--rm")
@@ -122,6 +134,8 @@ pub fn run_command(binary: &str, run: &RunConfig<'_>) -> std::process::Command {
         .arg(run.network)
         .arg("--network-alias")
         .arg(run.network_alias)
+        .arg("--label")
+        .arg(label)
         .arg("--log-driver")
         .arg("none");
 
@@ -247,10 +261,40 @@ pub async fn rm(binary: &str, name: &str) -> Result<(), Error> {
     Ok(())
 }
 
+fn run_label(run_name: &str) -> String {
+    format!("{RUN_LABEL}={run_name}")
+}
+
+pub async fn labeled_containers(binary: &str, run_name: &str) -> Result<Vec<String>, Error> {
+    let label = run_label(run_name);
+    let filter = format!("label={label}");
+    let output = process::Command::new(binary)
+        .args(["ps", "--all", "--format", "{{.Names}}", "--filter"])
+        .arg(filter)
+        .output()
+        .await
+        .map_err(|source| Error::List { source })?;
+
+    if !output.status.success() {
+        let Some(code) = output.status.code() else {
+            return Err(Error::ListKilled);
+        };
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(Error::ListFailed { code, stderr });
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let names = stdout.lines().map(str::to_string).collect();
+    Ok(names)
+}
+
 pub async fn network_create(binary: &str, name: &str) -> Result<(), Error> {
+    let label = run_label(name);
     let output = process::Command::new(binary)
         .arg("network")
         .arg("create")
+        .arg("--label")
+        .arg(label)
         .arg(name)
         .output()
         .await
@@ -267,7 +311,7 @@ pub async fn network_create(binary: &str, name: &str) -> Result<(), Error> {
     Ok(())
 }
 
-pub async fn network_rm(binary: &str, name: &str) -> Result<(), Error> {
+pub async fn network_rm(binary: &str, name: &str) -> Result<bool, Error> {
     const MAX_ATTEMPTS: u8 = 10;
     const RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(500);
 
@@ -283,8 +327,11 @@ pub async fn network_rm(binary: &str, name: &str) -> Result<(), Error> {
 
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
 
-        if output.status.success() || stderr.contains("not found") {
-            break;
+        if output.status.success() {
+            return Ok(true);
+        }
+        if stderr.contains("not found") {
+            return Ok(false);
         }
 
         attempt += 1;
@@ -298,7 +345,6 @@ pub async fn network_rm(binary: &str, name: &str) -> Result<(), Error> {
             None => Err(Error::NetworkRmKilled),
         };
     }
-    Ok(())
 }
 
 #[cfg(test)]
