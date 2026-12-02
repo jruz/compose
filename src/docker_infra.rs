@@ -29,6 +29,7 @@ pub async fn setup(
 ) -> Result<(), Error> {
     let msg = message::DisplayMsg::Docker(message::DockerMsg::CreatingNetwork {
         name: binary.to_string(),
+        network: network.to_string(),
     });
     send_display(display_tx, msg)?;
     remove_containers(binary, config, start_order, network, display_tx).await;
@@ -97,11 +98,6 @@ async fn remove_containers(
             if let Err(_send_err) = send_display(display_tx, error_msg) {}
         }
     }
-}
-
-pub fn generate_network_name(project_name: &str) -> String {
-    let pid = std::process::id();
-    format!("{project_name}-{pid}")
 }
 
 fn send_display(

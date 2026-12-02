@@ -15,6 +15,8 @@ mod lifecycle;
 mod message;
 mod parent_death;
 mod process;
+mod run_identity;
+mod run_lock;
 mod shutdown;
 mod startup;
 mod supervisor;
@@ -67,26 +69,27 @@ async fn main() -> ExitCode {
     let (log_tx, mut log_rx) = mpsc::unbounded_channel();
 
     let global_env_file = cli::env_file_path(&command).cloned();
-    let config_dir = match cli::config_path(&command).canonicalize() {
-        Ok(path) => path,
+    let identity = match run_identity::resolve(config_path) {
+        Ok(identity) => identity,
         Err(err) => {
-            eprintln!("failed to resolve config path: {err}");
+            println!("{}", formatter::render_error_msg(&err.to_string()));
             return ExitCode::from(1);
         }
     };
-    let Some(project_name) = config_dir
-        .parent()
-        .and_then(std::path::Path::file_name)
-        .map(|name| name.to_string_lossy().to_string())
-    else {
-        eprintln!("failed to resolve project name from config path");
-        return ExitCode::from(1);
+    let lock = match run_lock::acquire(&identity) {
+        Ok(lock) => lock,
+        Err(err) => {
+            println!("{}", formatter::render_error_msg(&err.to_string()));
+            return ExitCode::from(1);
+        }
     };
-    let supervisor_future = supervisor::run(config, command, global_env_file, project_name, log_tx);
+    let supervisor_future =
+        supervisor::run(config, command, global_env_file, identity.name, log_tx);
     let supervisor = tokio::spawn(supervisor_future);
 
     let forwarded = forward_logs(&mut log_rx).await;
     let outcome = supervisor.await;
+    drop(lock);
     let (code, summary) = summarize(outcome);
     let summary_line = summary.as_deref();
     let written = forwarded.and_then(|()| write_summary(summary_line));

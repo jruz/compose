@@ -82,7 +82,9 @@ fn render(styles: &[(String, Style)], msg: &message::DisplayMsg) -> Result<Strin
             message::DockerMsg::CleanupError { reason, .. } => {
                 format!("{tag} cleanup error: {reason}")
             }
-            message::DockerMsg::CreatingNetwork { .. } => format!("{tag} creating network"),
+            message::DockerMsg::CreatingNetwork { network, .. } => {
+                format!("{tag} creating network {network}")
+            }
             message::DockerMsg::RemovingContainers { .. } => {
                 format!("{tag} removing containers")
             }

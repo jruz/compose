@@ -17,10 +17,21 @@ pub enum Error {
 }
 
 pub struct InterruptedOutput {
-    pub pid: i32,
     pub status: std::process::ExitStatus,
     pub stderr: String,
     pub stdout: String,
+}
+
+pub fn run_name(stdout: &str) -> String {
+    let marker = "creating network ";
+    let name = stdout
+        .lines()
+        .find_map(|line| line.split_once(marker))
+        .map(|(_, name)| name.trim().to_string());
+    let Some(name) = name else {
+        panic!("run name missing from stdout: {stdout}");
+    };
+    name
 }
 
 pub fn binary_path() -> PathBuf {
@@ -131,7 +142,7 @@ pub fn interrupt_docker_fixture_after_container_starts(
     process_name: &str,
 ) -> InterruptedOutput {
     let readiness = format!(
-        "docker container inspect \"{fixture_dir}-$COMPOSE_PID-{process_name}\" >/dev/null 2>&1"
+        "NETWORK=$(rg --no-config --only-matching --replace \"\\$1\" \"creating network ([^ ]+)\" \"$COMPOSE_CAPTURE\") && docker container inspect \"$NETWORK-{process_name}\" >/dev/null 2>&1"
     );
     interrupt_docker_fixture(fixture_dir, subcommand, &readiness)
 }
@@ -178,7 +189,10 @@ pub fn interrupt_docker_fixture_after_stdout_closes(
         r#"{support}
 COMPOSE_STDOUT="$COMPOSE_TEST_DIR/stdout"
 mkfifo "$COMPOSE_STDOUT" || exit $?
-rg --no-config --fixed-strings --line-regexp --max-count 1 "[{process_name}] healthy" <"$COMPOSE_STDOUT" >/dev/null &
+while IFS= read -r LINE; do
+    printf '%s\n' "$LINE" >> "$COMPOSE_TEST_DIR/visible"
+    test "$LINE" = "[{process_name}] healthy" && break
+done <"$COMPOSE_STDOUT" &
 READER_PID=$!
 "{bin}" up --config "{config}" >"$COMPOSE_STDOUT" 2>"$COMPOSE_CAPTURE" &
 COMPOSE_PID=$!
@@ -186,6 +200,7 @@ echo compose-pid=$COMPOSE_PID
 trap cleanup_interrupt EXIT
 trap 'exit 124' TERM
 wait "$READER_PID" || exit $?
+cat "$COMPOSE_TEST_DIR/visible"
 kill -INT "$COMPOSE_PID"
 wait "$COMPOSE_PID"
 exit $?
@@ -217,7 +232,8 @@ trap 'exit 124' TERM
 wait_for_startup 'rg --no-config --fixed-strings --line-regexp --quiet "[{process_name}] healthy" "$COMPOSE_CAPTURE"' || exit $?
 kill -KILL "$COMPOSE_PID"
 wait "$COMPOSE_PID"
-CONTAINER="{fixture_dir}-$COMPOSE_PID-{process_name}"
+NETWORK=$(rg --no-config --only-matching --replace '$1' 'creating network ([^ ]+)' "$COMPOSE_CAPTURE") || exit $?
+CONTAINER="$NETWORK-{process_name}"
 DEADLINE=$(( $(date +%s) + 20 ))
 while docker container inspect "$CONTAINER" >/dev/null 2>&1; do
     if test "$(date +%s)" -ge "$DEADLINE"; then
@@ -235,6 +251,61 @@ exit 0
     let dir_path = dir.as_path();
     let current_dir = Some(dir_path);
     run_interrupt_script(&script, current_dir)
+}
+
+pub fn run_names_across_worktrees() -> Output {
+    let bin = binary_path();
+    let script = format!(
+        r#"set -eu
+ROOT=$(mktemp -d)
+trap 'rm -rf "$ROOT"' EXIT
+mkdir "$ROOT/sample-repo" "$ROOT/plain-dir"
+cat > "$ROOT/sample-repo/compose.yaml" <<'COMPOSE_CONFIG'
+services:
+  echo:
+    docker:
+      image: alpine:3.21
+    command: [echo, done]
+COMPOSE_CONFIG
+cp "$ROOT/sample-repo/compose.yaml" "$ROOT/plain-dir/compose.yaml"
+git -C "$ROOT/sample-repo" init --quiet
+git -C "$ROOT/sample-repo" add compose.yaml
+git -C "$ROOT/sample-repo" -c user.name=test -c user.email=test@example.invalid commit --quiet --message init
+git -C "$ROOT/sample-repo" worktree add --quiet "$ROOT/second-worktree"
+for DIR in sample-repo second-worktree plain-dir; do
+    "{bin}" run --config "$ROOT/$DIR/compose.yaml" | rg --no-config --only-matching --replace "$DIR=\$1" 'creating network ([^ ]+)'
+done
+"#,
+        bin = bin.display(),
+    );
+    run_shell_script(&script)
+}
+
+pub fn run_same_config_twice(fixture: &str) -> InterruptedOutput {
+    let config = fixture_path(fixture);
+    let bin = binary_path();
+    let support = include_str!("../support/interrupt.sh");
+    let script = format!(
+        r#"{support}
+export COMPOSE_TEST_DIR
+COMPOSE_STARTUP_TIMEOUT=10
+cp "{config}" "$COMPOSE_TEST_DIR/compose.yaml" || exit $?
+"{bin}" up --config "$COMPOSE_TEST_DIR/compose.yaml" >"$COMPOSE_CAPTURE" 2>&1 &
+COMPOSE_PID=$!
+echo compose-pid=$COMPOSE_PID
+trap cleanup_interrupt EXIT
+trap 'exit 124' TERM
+wait_for_startup 'test -s "$COMPOSE_TEST_DIR/ready"' || exit $?
+"{bin}" up --config "$COMPOSE_TEST_DIR/compose.yaml"
+echo second-exit=$?
+kill -INT "$COMPOSE_PID"
+wait "$COMPOSE_PID"
+exit $?
+"#,
+        bin = bin.display(),
+        config = config.display(),
+    );
+    run_interrupt_script(&script, None)
 }
 
 pub fn scan_command_lines_after_healthy(
@@ -439,19 +510,7 @@ fn run_interrupt_script(script: &str, current_dir: Option<&std::path::Path>) -> 
     };
     let stdout = stdout_of(&output);
     let stderr = stderr_of(&output);
-    let pid = stdout
-        .lines()
-        .find(|line| line.starts_with("compose-pid="))
-        .and_then(|line| line.split_once('=').map(|(_, pid)| pid));
-    let Some(pid) = pid else {
-        panic!("compose PID missing from stdout: {stdout}\nstderr: {stderr}");
-    };
-    let pid = match pid.parse::<i32>() {
-        Ok(pid) => pid,
-        Err(err) => panic!("invalid compose PID {pid:?}: {err}"),
-    };
     InterruptedOutput {
-        pid,
         status: output.status,
         stderr,
         stdout,

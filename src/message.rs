@@ -15,7 +15,7 @@ pub enum DockerMsg {
     Building { name: String },
     Built { name: String },
     CleanupError { name: String, reason: String },
-    CreatingNetwork { name: String },
+    CreatingNetwork { name: String, network: String },
     RemovingContainers { name: String },
     RemovingNetwork { name: String },
 }
@@ -94,7 +94,7 @@ pub fn display_msg_name(msg: &DisplayMsg) -> &str {
             DockerMsg::Building { name }
             | DockerMsg::Built { name }
             | DockerMsg::CleanupError { name, .. }
-            | DockerMsg::CreatingNetwork { name }
+            | DockerMsg::CreatingNetwork { name, .. }
             | DockerMsg::RemovingContainers { name }
             | DockerMsg::RemovingNetwork { name } => name,
         },

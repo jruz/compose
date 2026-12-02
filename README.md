@@ -116,14 +116,26 @@ Compose expands `${VAR}` in each list item without splitting it or interpreting 
 Instead of running shell commands, processes can run as containers via docker or podman.
 
 - Set `runtime: podman` at the top level to use podman (default: `docker`)
-- Each run creates an isolated container network
+- Each config gets a stable run name `<repo>-<hash>` from its Git repository name, or its directory outside Git, and a hash of its full path.
+- The network, containers, and built images use the run name, so each worktree gets its own.
 - Services are reachable by their process name (e.g. process `db` is reachable as `db`)
 - Health checks run inside the container.
-- All containers and the network are cleaned up on exit
+- Containers and the network are removed on exit.
+- Only one run per config at a time: a second run fails while `/tmp/compose-<run>.lock` is held.
 - Set `docker.run.init: true` to add `--init` for file watchers that need signal forwarding and child reaping.
 
 ```
 compose up --config compose.yaml
+```
+
+Older versions named resources `<directory>-<pid>`, and compose does not remove those. Review them and remove each one by exact name with the runtime that created it:
+
+```
+docker ps --all --format '{{.Names}} {{.Status}}'
+docker network ls --format '{{.Name}}'
+docker rm --force <container>
+docker network rm <network>
+docker image rm <network>-<service>
 ```
 
 Example config — postgres, redis, and nginx with `${VAR}` interpolation:

@@ -54,6 +54,14 @@ Variable interpolation:
   Compose extension: a whole list-form command item \"...${VAR}\" spreads a JSON
   array of strings into separate arguments. An empty array adds no arguments.
 
+Runs:
+
+  Each config gets a stable run name <repo>-<hash> from its Git repository name,
+  or its directory outside Git, and a hash of its full path. Networks, containers,
+  and built images use it. Only one run per config at a time: a second run fails
+  while /tmp/compose-<run>.lock is held. The next start removes leftovers of a
+  killed run.
+
 Docker flags:
 
   Use long CLI flag names without leading dashes. A scalar becomes --flag=value;

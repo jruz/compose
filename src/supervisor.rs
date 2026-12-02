@@ -64,7 +64,7 @@ pub async fn run(
     config: config::Config,
     mode: cli::ProcessCommand,
     global_env_file: Option<PathBuf>,
-    project_name: String,
+    run_name: String,
     log_tx: mpsc::UnboundedSender<String>,
 ) -> Result<message::ExitResult, Error> {
     let has_docker = config.services.values().any(|proc| proc.docker.is_some());
@@ -81,7 +81,7 @@ pub async fn run(
     let cli_path = global_env_file.as_deref();
     let global_env = env::load_global(&config, cli_path).await?;
     let mut signals = lifecycle::register_signals()?;
-    let network_name = has_docker.then(|| docker_infra::generate_network_name(&project_name));
+    let network_name = has_docker.then_some(run_name);
 
     let channels = startup::Channels {
         binary,

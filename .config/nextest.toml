@@ -1,6 +1,13 @@
 [test-groups.docker]
 max-threads = 1
 
+[test-groups.shared-host-fixture]
+max-threads = 1
+
 [[profile.default.overrides]]
 filter = "test(docker)"
 test-group = "docker"
+
+[[profile.default.overrides]]
+filter = "test(host_command_spread) | test(host_string_command) | test(env_file_process_substitution) | test(env_precedence_chain)"
+test-group = "shared-host-fixture"

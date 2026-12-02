@@ -144,7 +144,7 @@ fn docker_env_values_stay_out_of_command_lines() {
     let process_name = "holder";
     let output =
         scan_command_lines_after_healthy(fixture, process_name, ["synthetic-", "hidden-secret"]);
-    assert_docker_shutdown_cleans_up_resources(&output, fixture, process_name, 130);
+    assert_docker_shutdown_cleans_up_resources(&output, process_name, 130);
     assert!(
         output.stdout.contains("secret-hidden"),
         "environment value visible in a process command line\nstdout: {}\nstderr: {}",
@@ -214,7 +214,7 @@ fn interrupt_after_docker_becomes_healthy_cleans_up_resources() {
     let fixture = "docker_sigterm";
     let process_name = "sig-server";
     let output = interrupt_docker_fixture_after_healthy(fixture, "up", process_name);
-    assert_docker_shutdown_cleans_up_resources(&output, fixture, process_name, 130);
+    assert_docker_shutdown_cleans_up_resources(&output, process_name, 130);
 
     let healthy = output.stdout.find("[sig-server] healthy");
     let killing = output.stdout.find("[sig-server] killing");
@@ -243,7 +243,7 @@ fn interrupt_after_stdout_closes_cleans_up_resources() {
     let fixture = "docker_sigterm";
     let process_name = "sig-server";
     let output = interrupt_docker_fixture_after_stdout_closes(fixture, process_name);
-    assert_docker_shutdown_cleans_up_resources(&output, fixture, process_name, 1);
+    assert_docker_shutdown_cleans_up_resources(&output, process_name, 1);
     assert!(
         output.stdout.contains("failed to write output"),
         "expected output failure report\nstdout: {}\nstderr: {}",
@@ -257,7 +257,7 @@ fn compose_sigkill_stops_docker_containers() {
     let fixture = "docker_parent_death";
     let process_name = "sleeper";
     let output = kill_docker_fixture_after_healthy(fixture, process_name);
-    let network = format!("{fixture}-{}", output.pid);
+    let network = run_name(&output.stdout);
     let container = format!("{network}-{process_name}");
     let survived = output.stdout.contains("container-survived");
     if survived {
@@ -280,10 +280,34 @@ fn compose_sigkill_stops_docker_containers() {
 }
 
 #[test]
+fn docker_run_names_follow_repository_and_config_path() {
+    let output = run_names_across_worktrees();
+    assert_exit_code(&output, 0);
+    let stdout = stdout_of(&output);
+    let main = checkout_run_name(&stdout, "sample-repo");
+    let worktree = checkout_run_name(&stdout, "second-worktree");
+    let plain = checkout_run_name(&stdout, "plain-dir");
+    assert!(main.starts_with("sample-repo-"), "stdout: {stdout}");
+    assert!(worktree.starts_with("sample-repo-"), "stdout: {stdout}");
+    assert!(plain.starts_with("plain-dir-"), "stdout: {stdout}");
+    assert_ne!(main, worktree, "worktrees share a run name");
+}
+
+fn checkout_run_name<'out>(stdout: &'out str, checkout: &str) -> &'out str {
+    let prefix = format!("{checkout}=");
+    let pattern = prefix.as_str();
+    let name = stdout.lines().find_map(|line| line.strip_prefix(pattern));
+    let Some(name) = name else {
+        panic!("run name for {checkout} missing from stdout: {stdout}");
+    };
+    name
+}
+
+#[test]
 fn docker_shutdown_waits_beyond_twelve_seconds_before_cleanup() {
     let fixture = "docker_long_shutdown";
     let output = interrupt_docker_fixture_after_healthy(fixture, "up", "service");
-    assert_docker_shutdown_cleans_up_resources(&output, fixture, "service", 130);
+    assert_docker_shutdown_cleans_up_resources(&output, "service", 130);
     let stopped = output.stdout.find("[service] delayed-stop-complete");
     let removing = output.stdout.rfind("[docker] removing containers");
     assert!(
@@ -301,16 +325,15 @@ fn interrupt_during_docker_health_check_cleans_up_resources() {
     let fixture = "docker_interrupt_health";
     let process_name = "startup-service";
     let output = interrupt_docker_fixture_after_container_starts(fixture, "up", process_name);
-    assert_docker_shutdown_cleans_up_resources(&output, fixture, process_name, 130);
+    assert_docker_shutdown_cleans_up_resources(&output, process_name, 130);
 }
 
 fn assert_docker_shutdown_cleans_up_resources(
     output: &InterruptedOutput,
-    fixture: &str,
     process_name: &str,
     expected_code: i32,
 ) {
-    let network = format!("{fixture}-{}", output.pid);
+    let network = run_name(&output.stdout);
     let container = format!("{network}-{process_name}");
     let container_names =
         docker_resource_names(&["container", "ls", "--all", "--format", "{{.Names}}"]);
@@ -697,7 +720,7 @@ fn docker_shutdown_waits_for_delayed_container_creation() {
     let output = docker_runtime_shutdown_fixture(
         "if test \"$1\" = run; then sleep 1; fi\nexec \"$COMPOSE_REAL_DOCKER\" \"$@\"",
     );
-    assert_docker_shutdown_cleans_up_resources(&output, "docker_stop_timeout", "stubborn", 0);
+    assert_docker_shutdown_cleans_up_resources(&output, "stubborn", 0);
 }
 
 #[test]
@@ -705,7 +728,7 @@ fn docker_shutdown_surfaces_stop_failure() {
     let output = docker_runtime_shutdown_fixture(
         "if test \"$1\" = stop; then echo injected-stop-failure >&2; exit 7; fi\nexec \"$COMPOSE_REAL_DOCKER\" \"$@\"",
     );
-    assert_docker_shutdown_cleans_up_resources(&output, "docker_stop_timeout", "stubborn", 1);
+    assert_docker_shutdown_cleans_up_resources(&output, "stubborn", 1);
     assert!(
         output.stdout.contains("injected-stop-failure"),
         "shutdown error missing\nstdout: {}\nstderr: {}",

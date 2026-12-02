@@ -243,6 +243,30 @@ fn signal_shutdown_sighup_waits_for_direct_process() {
 }
 
 #[test]
+fn second_run_of_same_config_is_refused() {
+    let output = run_same_config_twice("exec_signal_shutdown.yaml");
+    assert!(
+        output.stdout.contains("second-exit=1"),
+        "second run was not refused\nstdout: {}\nstderr: {}",
+        output.stdout,
+        output.stderr
+    );
+    assert!(
+        output.stdout.contains("compose is already running"),
+        "missing already-running error\nstdout: {}\nstderr: {}",
+        output.stdout,
+        output.stderr
+    );
+    assert_eq!(
+        output.stdout.matches("[trapper] starting").count(),
+        1,
+        "second run started a service\nstdout: {}\nstderr: {}",
+        output.stdout,
+        output.stderr
+    );
+}
+
+#[test]
 fn signal_shutdown_sigint_waits_for_descendant() {
     assert_signal_shutdown("exec_descendant_shutdown.yaml", "INT");
 }
