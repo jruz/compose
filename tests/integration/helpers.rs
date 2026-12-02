@@ -198,6 +198,45 @@ exit $?
     run_interrupt_script(&script, current_dir)
 }
 
+pub fn kill_docker_fixture_after_healthy(
+    fixture_dir: &str,
+    process_name: &str,
+) -> InterruptedOutput {
+    let dir = fixture_path(fixture_dir);
+    let config = dir.join("compose.yaml");
+    let bin = binary_path();
+    let support = include_str!("../support/interrupt.sh");
+    let script = format!(
+        r#"{support}
+COMPOSE_STARTUP_TIMEOUT=60
+"{bin}" up --config "{config}" >"$COMPOSE_CAPTURE" 2>&1 &
+COMPOSE_PID=$!
+echo compose-pid=$COMPOSE_PID
+trap cleanup_interrupt EXIT
+trap 'exit 124' TERM
+wait_for_startup 'rg --no-config --fixed-strings --line-regexp --quiet "[{process_name}] healthy" "$COMPOSE_CAPTURE"' || exit $?
+kill -KILL "$COMPOSE_PID"
+wait "$COMPOSE_PID"
+CONTAINER="{fixture_dir}-$COMPOSE_PID-{process_name}"
+DEADLINE=$(( $(date +%s) + 20 ))
+while docker container inspect "$CONTAINER" >/dev/null 2>&1; do
+    if test "$(date +%s)" -ge "$DEADLINE"; then
+        echo container-survived
+        exit 0
+    fi
+    sleep 0.1
+done
+echo container-removed
+exit 0
+"#,
+        bin = bin.display(),
+        config = config.display(),
+    );
+    let dir_path = dir.as_path();
+    let current_dir = Some(dir_path);
+    run_interrupt_script(&script, current_dir)
+}
+
 pub fn interrupt_fixture_after_process_starts(
     fixture: &str,
     subcommand: &str,

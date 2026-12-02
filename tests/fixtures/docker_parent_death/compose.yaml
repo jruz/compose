@@ -1,0 +1,11 @@
+services:
+  sleeper:
+    docker:
+      image: alpine:3.21
+      run:
+        init: true
+    command: [sleep, "300"]
+    healthcheck:
+      test: [sh, -c, "true"]
+      interval_secs: 1
+      timeout_secs: 10

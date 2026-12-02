@@ -81,10 +81,23 @@ pub struct ConfigArg {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
+    #[cfg(target_os = "linux")]
+    #[command(name = crate::parent_death::SUBCOMMAND, hide = true)]
+    ParentDeath(ParentDeathArgs),
     #[command(flatten)]
     Process(ProcessCommand),
     #[command(about = "Show version and build metadata")]
     Version,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, Args)]
+pub struct ParentDeathArgs {
+    #[arg(last = true, required = true)]
+    pub command: Vec<std::ffi::OsString>,
+
+    #[arg(long)]
+    pub parent: i32,
 }
 
 #[derive(Debug, Subcommand)]

@@ -238,6 +238,33 @@ fn interrupt_after_stdout_closes_cleans_up_resources() {
 }
 
 #[test]
+fn compose_sigkill_stops_docker_containers() {
+    let fixture = "docker_parent_death";
+    let process_name = "sleeper";
+    let output = kill_docker_fixture_after_healthy(fixture, process_name);
+    let network = format!("{fixture}-{}", output.pid);
+    let container = format!("{network}-{process_name}");
+    let survived = output.stdout.contains("container-survived");
+    if survived {
+        docker_resource_cleanup(&["rm", "--force", &container]);
+    }
+    docker_resource_cleanup(&["network", "rm", &network]);
+
+    assert!(
+        output.status.success(),
+        "stdout: {}\nstderr: {}",
+        output.stdout,
+        output.stderr
+    );
+    assert!(
+        output.stdout.contains("container-removed"),
+        "container survived compose SIGKILL\nstdout: {}\nstderr: {}",
+        output.stdout,
+        output.stderr
+    );
+}
+
+#[test]
 fn docker_shutdown_waits_beyond_twelve_seconds_before_cleanup() {
     let fixture = "docker_long_shutdown";
     let output = interrupt_docker_fixture_after_healthy(fixture, "up", "service");

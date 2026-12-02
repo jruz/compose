@@ -13,6 +13,7 @@ mod formatter;
 mod health;
 mod lifecycle;
 mod message;
+mod parent_death;
 mod process;
 mod shutdown;
 mod startup;
@@ -37,6 +38,12 @@ async fn main() -> ExitCode {
     let cli = Cli::parse();
 
     let command = match cli.command {
+        #[cfg(target_os = "linux")]
+        cli::Command::ParentDeath(args) => {
+            let err = parent_death::exec(args.parent, &args.command);
+            eprintln!("{err}");
+            return ExitCode::from(1);
+        }
         cli::Command::Version => {
             let output = commands::version::run();
             print!("{}", output.text);

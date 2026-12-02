@@ -113,7 +113,7 @@ pub fn build_command(binary: &str, tag: &str, context: &str, flags: &[String]) -
 }
 
 pub fn run_command(binary: &str, run: &RunConfig<'_>) -> std::process::Command {
-    let mut cmd = std::process::Command::new(binary);
+    let mut cmd = crate::parent_death::command(binary);
     cmd.arg("run")
         .arg("--rm")
         .arg("--name")
@@ -345,7 +345,17 @@ mod tests {
                 };
                 let command = docker::run_command(binary, &run);
                 let args: Vec<_> = command.get_args().collect();
-                assert_eq!(command.get_program(), binary);
+                let program_name = command.get_program();
+                let program = std::iter::once(program_name);
+                let arg_values = args.iter().copied();
+                let invocation: Vec<_> = program.chain(arg_values).collect();
+                let runtime = OsStr::new(binary);
+                let subcommand = OsStr::new("run");
+                assert!(
+                    invocation
+                        .windows(2)
+                        .any(|pair| pair == [runtime, subcommand])
+                );
                 assert_eq!(
                     args.iter()
                         .find(|arg| arg.to_string_lossy().starts_with("--init"))
