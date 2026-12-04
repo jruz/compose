@@ -1,5 +1,5 @@
 {
   "review": ["Dockerfile.rust"],
-  "revision": "1992631b4c9efd561001731b2a35567a02828028",
+  "revision": "a0dca878cf9e582574af854d3bfd76997b59ceba",
   "template": "jruz/template-rs"
 }
