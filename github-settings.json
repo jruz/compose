@@ -49,7 +49,7 @@
     "archived": false,
     "default_branch": "main",
     "delete_branch_on_merge": true,
-    "description": null,
+    "description": "Process orchestrator for shell commands and docker containers",
     "has_issues": true,
     "has_projects": false,
     "has_wiki": false,
@@ -57,6 +57,13 @@
     "private": false
   },
   "topics": {
-    "names": []
+    "names": [
+      "cli",
+      "docker",
+      "docker-compose",
+      "orchestrator",
+      "process-manager",
+      "rust"
+    ]
   }
 }
