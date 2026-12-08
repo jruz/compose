@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs::{OpenOptions, TryLockError};
-use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::Path;
 
 use crate::docker;
@@ -172,7 +172,7 @@ fn lock_status(name: &str) -> String {
         Ok(metadata) => metadata,
         Err(error) => return format!("unknown (lock inaccessible: {error})"),
     };
-    if metadata.mode() & nix::libc::S_IFMT != nix::libc::S_IFREG {
+    if !metadata.is_file() {
         return "unknown (lock path is not a regular file)".to_string();
     }
     let result = file.try_lock_shared();
